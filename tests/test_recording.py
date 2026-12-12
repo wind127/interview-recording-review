@@ -103,6 +103,34 @@ class Tests(unittest.TestCase):
             self.assertEqual(state['status'], 'complete')
             self.assertEqual(state['processed_original_range'], [280, 282])
 
+    def test_modified_output_cannot_be_reused_or_marked_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            args = self.setup_work(path)
+            with patch.dict(sys.modules, {'faster_whisper': self.fake_runtime()}):
+                recording.transcribe(args)
+            output = path / 'runs/primary'
+            (output / 'transcript.srt').write_text('edited', encoding='utf-8')
+            with self.assertRaisesRegex(FileExistsError, 'transcript.srt'):
+                recording.transcribe(args)
+            with self.assertRaisesRegex(ValueError, 'transcript.srt'):
+                recording.audit_run(output)
+            self.assertEqual((output / 'transcript.srt').read_text(encoding='utf-8'), 'edited')
+
+    def test_audit_lists_only_flagged_original_ranges_without_speech(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            state = {'status': 'complete'}
+            rows = [Segment(0, 1, '保密内容'), Segment(1, 2, '复核文本', avg_logprob=-2)]
+            recording.write_results(rows, output, 280, 2, state, output / 'run.json')
+            recording.save_json(output / 'run.json', state)
+            audit = recording.audit_run(output)
+            self.assertFalse(audit['verified'])
+            self.assertEqual(audit['segments'], 2)
+            self.assertEqual(audit['flagged'], [
+                {'line': 2, 'start': 281, 'end': 282, 'flags': ['low_model_confidence']}])
+            self.assertNotIn('复核文本', json.dumps(audit, ensure_ascii=False))
+
     def test_changed_audio_does_not_reuse_old_result(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)

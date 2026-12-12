@@ -192,9 +192,47 @@ def write_results(segments, output, offset, length, state, state_path):
     state.update(segments_written=count, flagged_segments=flagged, discarded_segments=discarded)
 
 
-def transcribe(args):
+RESULT_FILES = ('segments.jsonl', 'transcript.txt', 'transcript.srt')
+
+
+def verify_files(output, state):
+    hashes = state.get('output_sha256')
+    for name in RESULT_FILES:
+        path = output / name
+        if not path.is_file() or (hashes is not None and fingerprint(path) != hashes.get(name)):
+            raise ValueError(f'{name} 缺失或与完成时不一致，请使用新 run-id。')
+    return hashes is not None
+
+
+def audit_run(output):
+    state = json.loads((output / 'run.json').read_text(encoding='utf-8'))
+    if state.get('status') != 'complete':
+        raise ValueError('该次转写尚未完成。')
+    verified = verify_files(output, state)
+    flagged = []
+    count = 0
+    with (output / 'segments.jsonl').open(encoding='utf-8') as stream:
+        for count, line in enumerate(stream, 1):
+            row = json.loads(line)
+            if row['quality_flags']:
+                flagged.append(dict(line=count, start=row['start'], end=row['end'], flags=row['quality_flags']))
+    if count != state['segments_written'] or len(flagged) != state['flagged_segments']:
+        raise ValueError('片段或待复查数量与转写记录不一致。')
+    return dict(verified=verified, segments=count, flagged=flagged)
+
+
+def run_directory(args):
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}', args.run_id):
         raise ValueError('--run-id只允许64字符以内的字母、数字、点、下划线和短横线。')
+    return Path(args.work_dir).expanduser().resolve() / 'runs' / args.run_id
+
+
+def audit(args):
+    print(json.dumps(audit_run(run_directory(args)), ensure_ascii=False, indent=2))
+
+
+def transcribe(args):
+    output = run_directory(args)
     if args.batch_size < 0 or args.beam_size <= 0:
         raise ValueError('批量需非负，beam-size需大于0。')
     if args.terms and len(args.terms) > 200:
@@ -209,7 +247,6 @@ def transcribe(args):
         raise ValueError('准备音频已变动，请重新prepare。')
     base, upper = float(metadata['selection_start']), float(metadata['selection_end'])
     start, end = selection(base, upper, args.start, args.end)
-    output = work / 'runs' / args.run_id
     output.mkdir(parents=True, exist_ok=True)
     state_path = output / 'run.json'
     compute = args.compute_type or ('int8_float32' if args.device == 'cuda' else 'int8')
@@ -219,9 +256,12 @@ def transcribe(args):
                 'start': start, 'end': end, 'audio_sha256': digest}
     if state_path.exists() and not args.force:
         previous = json.loads(state_path.read_text(encoding='utf-8'))
-        files = ['segments.jsonl', 'transcript.txt', 'transcript.srt']
-        if previous.get('status') == 'complete' and previous.get('settings') == settings and \
-                all((output / file).is_file() for file in files):
+        if previous.get('status') == 'complete' and previous.get('settings') == settings:
+            try:
+                if not verify_files(output, previous):
+                    raise ValueError('旧版结果缺少校验值，请用新 run-id 或直接查阅旧版结果。')
+            except ValueError as error:
+                raise FileExistsError(str(error)) from error
             print(f'复用已完成结果：{output}')
             return
         raise FileExistsError('该run-id已有不同或未完成结果；请换run-id或显式--force。')
@@ -258,6 +298,7 @@ def transcribe(args):
         state['transcription_info'] = mapping(info)
         write_results(segments, output, start, end - start, state, state_path)
         state.update(status='complete', processed_original_range=[start, end],
+                     output_sha256={name: fingerprint(output / name) for name in RESULT_FILES},
                      elapsed_seconds=round(time.monotonic() - started, 2))
         save_json(state_path, state)
         print(f'转写完成，核对材料：{output}', flush=True)
@@ -304,6 +345,10 @@ def parser():
     asr.add_argument('--force', action='store_true')
     asr.add_argument('--ffmpeg')
     asr.set_defaults(handler=transcribe)
+    check = commands.add_parser('audit', help='离线核对转写结果并列出需复听的原始时间段')
+    check.add_argument('--work-dir', required=True)
+    check.add_argument('--run-id', default='primary')
+    check.set_defaults(handler=audit)
     return root
 
 

@@ -71,6 +71,12 @@ tests/test_recording.py
 
 示例为[合成面试复盘](examples/synthetic-review.md)，不包含真实候选人的资料。
 
+## 离线复听清单
+
+在仓库根目录运行 `python skills/interview-recording-review/scripts/recording.py audit --work-dir WORK --run-id primary`，把 WORK 换成已有转写目录。无需启动识别模型。结果只列 JSONL 行号、原录屏起止秒数和质量标记，便于回听，不打印发言正文。
+
+新版完成时记录 JSONL、文本及字幕的 SHA-256，复用或核对前逐一检查。文件改动后请保留原目录，换一个 run-id 重新转写。旧版没有校验值，可以查阅，核对输出 `verified=false`，不会自动复用。校验值只反映文件一致性，不能证明识别准确或来源真实。
+
 ## 验证
 
 ```powershell

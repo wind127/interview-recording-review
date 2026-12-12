@@ -24,7 +24,7 @@ python recording.py prepare "录屏.mp4" --work-dir "work/面试" --start 280 --
 python recording.py transcribe --work-dir "work/面试" --run-id primary --model small --device cpu
 ```
 
-`transcribe`输出`runs/<run-id>/segments.jsonl`、`transcript.txt`、`transcript.srt`及`run.json`。结果都是机器识别材料，不是已经核对的逐字稿。`run.json`保存运行状态、参数、所选音频指纹和时长。生成中逐段落盘；失败时保留部分结果并返回非零状态。相同输入和设置已经完整处理时直接复用；未完成结果需换`--run-id`或显式`--force`后重跑，不宣称实现了逐段断点续跑。
+`transcribe`输出`runs/<run-id>/segments.jsonl`、`transcript.txt`、`transcript.srt`及`run.json`。结果都是机器识别材料，不是已经核对的逐字稿。`run.json`保存运行状态、参数、所选音频指纹和时长。生成中逐段落盘；失败时保留部分结果并返回非零状态。相同输入和设置已完整处理且三个输出的指纹均一致时才复用。用 `audit --work-dir WORK --run-id primary` 查看待复听的原录屏时间段。旧结果无指纹时显示 `verified=false`，请另选 run-id 重跑；未完成结果需换`--run-id`或显式`--force`后重跑，不宣称实现了逐段断点续跑。
 
 可疑片段单独处理，开始/结束均填写**原录屏秒数**。下面省略了`recording.py`之前的Skill脚本目录，执行时使用实际路径：
 
