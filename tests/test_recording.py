@@ -46,6 +46,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(set(row['quality_flags']),
                          {'possible_repetition', 'possible_non_speech', 'low_model_confidence'})
 
+    def test_non_text_fields_do_not_turn_into_transcript_quotes(self):
+        for value in [None, False, 42, [], {"text": "placeholder"}]:
+            with self.subTest(value=value):
+                self.assertIsNone(recording.normalize_segment(dict(start=0, end=1, text=value), 60, 5))
+        segment = recording.normalize_segment(dict(start=0, end=1, text="42"), 60, 5)
+        self.assertEqual(segment['text'], "42")
+
     def setup_work(self, path):
         audio = path / 'audio.flac'
         audio.write_bytes(b'synthetic-fixture-not-real-audio')

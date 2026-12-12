@@ -149,7 +149,11 @@ def normalize_segment(segment, offset, length):
     if start < 0 or end > length:
         flags.append('timestamp_clamped')
     start, end = max(0.0, start), min(length, end)
-    text = str(raw.get('text', '')).strip()
+    # Silence and non-text model fields must not become literal quotes such as "None".
+    value = raw.get('text')
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
     if start >= length or end <= start or not text:
         return None
     if raw.get('compression_ratio', 0) > 2.4:
