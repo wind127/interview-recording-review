@@ -142,6 +142,8 @@ def prepare(args):
 
 def normalize_segment(segment, offset, length):
     raw = mapping(segment)
+    if any(isinstance(raw.get(key), bool) for key in ('start', 'end')):
+        raise ValueError('时间戳不能是布尔值。')
     start, end = float(raw['start']), float(raw['end'])
     if not math.isfinite(start) or not math.isfinite(end):
         raise ValueError('模型返回了非有限时间戳。')
@@ -156,6 +158,12 @@ def normalize_segment(segment, offset, length):
     text = value.strip()
     if start >= length or end <= start or not text:
         return None
+    for key in ('compression_ratio', 'avg_logprob', 'no_speech_prob'):
+        metric = raw.get(key, 0)
+        if (isinstance(metric, bool) or not isinstance(metric, (int, float)) or not math.isfinite(metric)
+                or (key == 'no_speech_prob' and not 0 <= metric <= 1)
+                or (key == 'compression_ratio' and metric < 0)):
+            raise ValueError(f'模型质量字段无效：{key}')
     if raw.get('compression_ratio', 0) > 2.4:
         flags.append('possible_repetition')
     if raw.get('avg_logprob', 0) < -1:
@@ -208,6 +216,25 @@ def verify_files(output, state):
     return hashes is not None
 
 
+def relisten_windows(rows, offset, length, padding=2):
+    """Group adjacent review ranges on the original timeline without copying speech."""
+    windows = []
+    for row in sorted(rows, key=lambda r: r['start']):
+        flags = row.get('quality_flags') or row.get('flags')
+        if not flags:
+            continue
+        start = max(offset, row['start'] - padding)
+        end = min(offset + length, row['end'] + padding)
+        if end <= start:
+            continue
+        if windows and windows[-1]['end'] >= start:
+            windows[-1]['end'] = max(windows[-1]['end'], end)
+            windows[-1]['flags'] = sorted(set(windows[-1]['flags']).union(flags))
+        else:
+            windows.append(dict(start=start, end=end, flags=sorted(set(flags))))
+    return windows
+
+
 def audit_run(output):
     state = json.loads((output / 'run.json').read_text(encoding='utf-8'))
     if state.get('status') != 'complete':
@@ -222,7 +249,11 @@ def audit_run(output):
                 flagged.append(dict(line=count, start=row['start'], end=row['end'], flags=row['quality_flags']))
     if count != state['segments_written'] or len(flagged) != state['flagged_segments']:
         raise ValueError('片段或待复查数量与转写记录不一致。')
-    return dict(verified=verified, segments=count, flagged=flagged)
+    settings = state.get('settings', {})
+    lower = settings.get('start', 0)
+    upper = settings.get('end', max((item['end'] for item in flagged), default=lower))
+    return dict(verified=verified, segments=count, flagged=flagged,
+                relisten=relisten_windows(flagged, lower, upper - lower))
 
 
 def run_directory(args):

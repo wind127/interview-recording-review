@@ -138,6 +138,13 @@ class Tests(unittest.TestCase):
                 {'line': 2, 'start': 281, 'end': 282, 'flags': ['low_model_confidence']}])
             self.assertNotIn('复核文本', json.dumps(audit, ensure_ascii=False))
 
+    def test_merged_relisten_window_does_not_cross_selected_range(self):
+        rows = [dict(start=104, end=105, flags=['b']), dict(start=101, end=103, flags=['a'])]
+        self.assertEqual(recording.relisten_windows(rows, 100, 6),
+                         [dict(start=100, end=106, flags=['a', 'b'])])
+        with self.assertRaises(ValueError):
+            recording.normalize_segment(dict(start=1, end=2, text='ok', no_speech_prob=1.2), 0, 3)
+
     def test_changed_audio_does_not_reuse_old_result(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
