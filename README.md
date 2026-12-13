@@ -1,26 +1,26 @@
-# interview-recording-review
+# 面试录屏复盘 · interview-recording-review
 
-把面试录屏、音频或已有转写整理成带原录屏时间索引的问答，再依据实际回答复盘技术、项目理解和表达。
+**面试官为什么一直追问那 8 个线程？** 回到录屏里的那句话，分清当时说了什么、漏了什么、下次怎么答。
 
-这是供Codex等支持`SKILL.md`的助手复用的中文Skill，附本地媒体准备与语音转写脚本。脚本生成核对材料，问答归并、事实核对和面试复盘由助手按证据完成。
+[看完整复盘](examples/synthetic-review.md) · [安装 Skill](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
 
-[离线评测与复跑方法](evals/QUALITY.md)覆盖有效转写片段，使用合成样例。
+![合成面试的 02:10 至 02:45，候选人凭直觉选择 8 个线程，复练时要考虑下游请求数。波形为示意。](docs/relisten.svg)
 
-## 从审计结果回听原录屏
+在这个[合成案例](examples/synthetic-review.md)中，“请求量不多”解释不了容量。下一次可以先讲清请求频率、每次请求要查几个服务、每次要等多久。没有测过的部分，列成待验证项。
 
-转写完成后运行原有的 `audit` 命令。输出的 `flagged` 可查具体行号，`relisten` 给出建议回听的原始起止秒数和触发原因。每端留两秒，限制在本次转写区间内，相邻或重叠的窗口合并。输出不含原话。旧任务缺少区间时按可用时间估算。遇到非有限质量值、布尔时间戳或越界概率会提示检查模型输出。
+这是给 Codex 等支持 `SKILL.md` 的助手用的中文 Skill。已有转写可以直接开始。只有录屏或音频时，附带的脚本能在本地转写，保留原时间，标出值得复听的片段。问答归并和复练建议由助手根据材料完成。
 
 ## 安装与使用
 
-复制给Codex即可安装：
+把这行发给 Codex 安装。
 
 ```text
 安装这个Skill：https://github.com/wind127/interview-recording-review/tree/main/skills/interview-recording-review
 ```
 
-把仓库中的`skills/interview-recording-review`完整目录复制到你的Skill目录。Codex的通常位置为`~/.codex/skills/`；用户自定义位置时以其配置为准。
+也可以手动把 [Skill 目录](skills/interview-recording-review)完整复制到 `~/.codex/skills/` 或你配置的技能目录。
 
-调用示例：
+把下面的路径换成你有权处理的录屏。
 
 ```text
 $interview-recording-review 整理这份面试录屏：/path/to/interview.mp4，保留时间索引并复盘。
@@ -28,7 +28,9 @@ $interview-recording-review 整理这份面试录屏：/path/to/interview.mp4，
 
 也可以直接要求“整理并复盘这份面试录像”，由助手按Skill描述选择。
 
-如果只提供已有转写，可以直接复盘，不需要下载模型。音视频转写使用Python 3.10及更高版本，建议创建隔离环境：
+### 在本地转写音视频
+
+需要 Python 3.10 或更新版本。以下命令从仓库根目录运行，使用 CPU。
 
 ```powershell
 python -m venv .venv
@@ -50,7 +52,9 @@ python -m venv .venv
 
 默认在录屏旁创建同名文件夹（去掉扩展名）：报告和概览放在根目录，核对材料放在`work/`。例如`面试录屏/某次面试.mp4`的结果保存到`面试录屏/某次面试/`；用户指定位置时以其要求为准。
 
-## 设计边界
+## 复盘前先确认
+
+- 先征得录音参与者同意，去掉联系方式等无关信息。本地转写和助手读取材料是两个步骤，使用远程模型前请确认会发送哪些内容。
 
 - 自动转写可能漏词、误识别或产生幻觉；重要数字、术语与轻声片段需要复核。
 - 没有说话人自动识别；角色由实际语义与录音证据确认。
@@ -59,6 +63,18 @@ python -m venv .venv
 - Skill发布包只包含通用流程与合成示例，真实录屏和个人复盘是任务资料。
 
 GPU、低显存、依赖兼容和重点裁片示例见[本地运行说明](skills/interview-recording-review/references/local-runtime.md)。CPU是默认路径；需要GPU时按环境显式启用。[faster-whisper官方运行要求](https://github.com/SYSTRAN/faster-whisper#requirements)
+
+## 离线复听清单
+
+在仓库根目录运行下方命令，将 `WORK` 换成已有转写目录。使用其他运行编号时，请一并替换 `primary`。
+
+```bash
+python skills/interview-recording-review/scripts/recording.py audit --work-dir WORK --run-id primary
+```
+
+`flagged` 列出需核对的行号。`relisten` 给出原录屏起止秒数和触发原因，不输出发言正文。脚本在两端各留两秒，限制在转写区间内，再合并相邻或重叠的窗口。旧任务缺少区间时按可用时间估算。遇到非有限质量值、布尔时间戳或越界概率会提示检查模型输出。
+
+新版完成时记录 JSONL、文本及字幕的 SHA-256，复用或核对前逐一检查。文件改动后请保留原目录，换一个 run-id 重新转写。旧版没有校验值，可以查阅，核对输出 `verified=false`，不会自动复用。校验值只反映文件一致性，不能证明识别准确或来源真实。
 
 ## 目录
 
@@ -75,15 +91,9 @@ examples/synthetic-review.md
 tests/test_recording.py
 ```
 
-示例为[合成面试复盘](examples/synthetic-review.md)，不包含真实候选人的资料。
-
-## 离线复听清单
-
-在仓库根目录运行 `python skills/interview-recording-review/scripts/recording.py audit --work-dir WORK --run-id primary`，把 WORK 换成已有转写目录。无需启动识别模型。结果只列 JSONL 行号、原录屏起止秒数和质量标记，便于回听，不打印发言正文。
-
-新版完成时记录 JSONL、文本及字幕的 SHA-256，复用或核对前逐一检查。文件改动后请保留原目录，换一个 run-id 重新转写。旧版没有校验值，可以查阅，核对输出 `verified=false`，不会自动复用。校验值只反映文件一致性，不能证明识别准确或来源真实。
-
 ## 验证
+
+[离线评测与复跑方法](evals/QUALITY.md)使用合成样例检验转写片段能否作为引文。
 
 ```powershell
 python -m unittest discover -s tests -v
