@@ -1,68 +1,72 @@
 # 面试录屏复盘 · interview-recording-review
 
-**面试官为什么一直追问那 8 个线程？** 回到录屏里的那句话，分清当时说了什么、漏了什么、下次怎么答。
+**“为什么是 8 个线程？”你说“请求量不多”，面试官还想知道什么？**
 
-[看完整复盘](examples/synthetic-review.md) · [安装 Skill](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
+给准备下一轮技术面试的求职者。这款中文 Skill 帮你从录屏、音频或转写里找回当时的问答，标出原时间，指出回答缺了什么，再出一道变式题让你重答。
 
-![合成面试的 02:10 至 02:45，候选人凭直觉选择 8 个线程，复练时要考虑下游请求数。波形为示意。](docs/relisten.svg)
+[![合成面试的 02:10 至 02:45，候选人凭直觉选择 8 个线程，复练时要考虑下游请求数。波形为示意。](docs/relisten.svg)](examples/synthetic-review.md)
 
-在这个[合成案例](examples/synthetic-review.md)中，“请求量不多”解释不了容量。下一次可以先讲清请求频率、每次请求要查几个服务、每次要等多久。没有测过的部分，列成待验证项。
+[看完整复盘](examples/synthetic-review.md) · [一键安装](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
 
-这是给 Codex 等支持 `SKILL.md` 的助手用的中文 Skill。已有转写可以直接开始。只有录屏或音频时，附带的脚本能在本地转写，保留原时间，标出值得复听的片段。问答归并和复练建议由助手根据材料完成。
+**试着重答**　用户总数不变，每个请求多查两个外部服务，8 个线程还够吗？先说清请求频率、每次要等多久、下游允许多少并发。没有测过的部分，列成待验证项。
 
 ## 安装与使用
 
-把这行发给 Codex 安装。
+**一键安装 Prompt**　发给 Codex。已有转写时，无需安装语音模型。
 
 ```text
-安装这个Skill：https://github.com/wind127/interview-recording-review/tree/main/skills/interview-recording-review
+$skill-installer 安装 https://github.com/wind127/interview-recording-review/tree/main/skills/interview-recording-review 并核对 SKILL.md，已有则保留。
 ```
 
-也可以手动把 [Skill 目录](skills/interview-recording-review)完整复制到 `~/.codex/skills/` 或你配置的技能目录。
-
-把下面的路径换成你有权处理的录屏。
+手动安装时，把 [Skill 文件夹](skills/interview-recording-review)完整复制到 `~/.codex/skills/` 或你配置的技能目录。重启 Codex，在新对话中用下面的虚构问答试一次。
 
 ```text
-$interview-recording-review 整理这份面试录屏：/path/to/interview.mp4，保留时间索引并复盘。
+$interview-recording-review 复盘这段合成问答，保留时间并给一道复练题。
+02:10–02:45 问：为什么是 8 个线程？答：请求量不多，8 个应该够用。超过容量时会排队。
 ```
 
-也可以直接要求“整理并复盘这份面试录像”，由助手按Skill描述选择。
+对照[示例报告](examples/synthetic-review.md)，检查“当时回答”和“建议答法”是否分开。换成自己的材料时，先确认参与者同意和助手的读取范围，再把下方路径换成转写、音频或录屏。
+
+```text
+$interview-recording-review 复盘 /path/to/interview.mp4，保留原时间，按追问整理问答和复练建议。
+```
 
 ### 在本地转写音视频
 
-需要 Python 3.10 或更新版本。以下命令从仓库根目录运行，使用 CPU。
+只有音视频时，助手可参照[运行说明](skills/interview-recording-review/references/local-runtime.md)配置本地转写。想自己运行脚本，可使用 Git 和 Python 3.10+，以下为 Windows PowerShell 的 CPU 示例。将 `interview.mp4` 换成有权处理的文件路径。首次使用需下载依赖和模型。
 
 ```powershell
+git clone https://github.com/wind127/interview-recording-review.git
+cd interview-recording-review
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe skills/interview-recording-review/scripts/recording.py prepare "interview.mp4" --work-dir "interview/work"
 .venv\Scripts\python.exe skills/interview-recording-review/scripts/recording.py transcribe --work-dir "interview/work" --model small --device cpu
 ```
 
-安装后的Skill仍自带`scripts/requirements.txt`，可直接用其绝对路径安装依赖。Linux/macOS将Python入口改为`.venv/bin/python`。
+在 `interview/work/runs/primary/transcript.txt` 查看转写，重要数字需回听。Linux 和 macOS 请将 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`。仅安装了 Skill 时，也可直接使用技能目录的 `scripts/requirements.txt` 和 `scripts/recording.py`。
 
 ## 你会得到什么
 
 - 面试时间线与按追问链归并的真实问答。
 - 当时回答摘要、支持证据、理解缺口和未覆盖能力。
 - 按优先级排列的改进答法、需补事实和复练题。
-- 工具可用时增加一页HTML概览；Markdown报告可独立使用。
+- 工具可用时增加一页 HTML 概览。Markdown 报告可独立使用。
 
-本地脚本输出`metadata.json`、音频、参考帧，以及分次运行的JSONL/TXT/SRT和运行状态。裁片转写仍使用原录屏时间；已完成的同配置结果可复用，失败结果保留，不把部分识别宣称为完整成功。
+本地脚本输出 `metadata.json`、音频、参考帧，以及分次运行的 JSONL、TXT、SRT 和运行状态。裁片转写仍使用原录屏时间；已完成的同配置结果可复用，失败结果保留，不把部分识别宣称为完整成功。
 
 默认在录屏旁创建同名文件夹（去掉扩展名）：报告和概览放在根目录，核对材料放在`work/`。例如`面试录屏/某次面试.mp4`的结果保存到`面试录屏/某次面试/`；用户指定位置时以其要求为准。
 
 ## 复盘前先确认
 
 - 先征得录音参与者同意，去掉联系方式等无关信息。本地转写和助手读取材料是两个步骤，使用远程模型前请确认会发送哪些内容。
-
 - 自动转写可能漏词、误识别或产生幻觉；重要数字、术语与轻声片段需要复核。
 - 没有说话人自动识别；角色由实际语义与录音证据确认。
 - 当时回答、项目材料、技术补充与建议答法分开记录。
 - 不给未经校准的精确总分或通过概率，未覆盖不等于不掌握。
-- Skill发布包只包含通用流程与合成示例，真实录屏和个人复盘是任务资料。
+- Skill 发布包只包含通用流程与合成示例，真实录屏和个人复盘是任务资料。
 
-GPU、低显存、依赖兼容和重点裁片示例见[本地运行说明](skills/interview-recording-review/references/local-runtime.md)。CPU是默认路径；需要GPU时按环境显式启用。[faster-whisper官方运行要求](https://github.com/SYSTRAN/faster-whisper#requirements)
+GPU、低显存、依赖兼容和重点裁片示例见[本地运行说明](skills/interview-recording-review/references/local-runtime.md)。CPU 是默认路径。需要 GPU 时按环境显式启用。[faster-whisper官方运行要求](https://github.com/SYSTRAN/faster-whisper#requirements)
 
 ## 离线复听清单
 
