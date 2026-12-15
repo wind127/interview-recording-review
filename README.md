@@ -12,20 +12,19 @@
 
 ## 安装与使用
 
-**一键安装 Prompt**　发给 Codex。已有转写时，无需安装语音模型。
+**一键安装 Prompt**　发给 Codex。
 
 ```text
-$skill-installer 安装 https://github.com/wind127/interview-recording-review/tree/main/skills/interview-recording-review 并核对 SKILL.md，已有则保留。
+按 https://github.com/wind127/interview-recording-review 的 README 安装 Skill，配好并验证本地转写，缺配置再问我，给我使用入口。
 ```
 
-手动安装时，把 [Skill 文件夹](skills/interview-recording-review)完整复制到 `~/.codex/skills/` 或你配置的技能目录。重启 Codex，在新对话中用下面的虚构问答试一次。
+**正式安装与验收**
 
-```text
-$interview-recording-review 复盘这段合成问答，保留时间并给一道复练题。
-02:10–02:45 问：为什么是 8 个线程？答：请求量不多，8 个应该够用。超过容量时会排队。
-```
+1. 用 `skill-installer` 安装 [skills/interview-recording-review](skills/interview-recording-review)，或将这个文件夹完整复制到 Codex 的技能目录（默认 `~/.codex/skills/`）。保留已有同名安装、虚拟环境和配置，核对 `SKILL.md` 与 `scripts/recording.py`。
+2. 在技能目录外给转写单独建 Python 3.10+ 虚拟环境，安装技能自带的 `scripts/requirements.txt`。初次部署可用 CPU 和多语种 `tiny` 模型，缓存放在本地固定目录。首次下载需联网，通常无需密钥。缺下载权限或离线时，再请用户在本机配置网络或指定已有模型路径。**只处理已有转写**时可跳过语音环境。
+3. 用短合成语音验证下方 `prepare → transcribe → audit`，检查文本带原始时间、`segments` 大于 0 且 `verified` 为 `true`。返回技能、Python 和模型缓存的路径及可复用的命令。安装时不要搜索或处理用户的录屏。模型未就绪时说明尚缺的步骤。
 
-对照[示例报告](examples/synthetic-review.md)，检查“当时回答”和“建议答法”是否分开。换成自己的材料时，先确认参与者同意和助手的读取范围，再把下方路径换成转写、音频或录屏。
+重启 Codex，在新对话用 `$` 找到 `interview-recording-review`。确认参与者同意、助手有权读取后，把下方路径换成自己的转写、音频或录屏。若安装与使用分属不同会话，附上前面返回的 Python 和模型路径。
 
 ```text
 $interview-recording-review 复盘 /path/to/interview.mp4，保留原时间，按追问整理问答和复练建议。
@@ -33,18 +32,28 @@ $interview-recording-review 复盘 /path/to/interview.mp4，保留原时间，�
 
 ### 在本地转写音视频
 
-只有音视频时，助手可参照[运行说明](skills/interview-recording-review/references/local-runtime.md)配置本地转写。想自己运行脚本，可使用 Git 和 Python 3.10+，以下为 Windows PowerShell 的 CPU 示例。将 `interview.mp4` 换成有权处理的文件路径。首次使用需下载依赖和模型。
+手动部署可从仓库安装相同依赖。以下命令适用于 Windows PowerShell，在本地新建的私有目录操作，将 `interview.mp4` 换成有权处理的文件路径。每份新录屏用独立的 `--work-dir`，切勿把结果提交到仓库。
 
 ```powershell
 git clone https://github.com/wind127/interview-recording-review.git
-cd interview-recording-review
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe skills/interview-recording-review/scripts/recording.py prepare "interview.mp4" --work-dir "interview/work"
-.venv\Scripts\python.exe skills/interview-recording-review/scripts/recording.py transcribe --work-dir "interview/work" --model small --device cpu
+.venv\Scripts\python.exe -m pip install -r interview-recording-review/requirements.txt
+$tool = "interview-recording-review/skills/interview-recording-review/scripts/recording.py"
+.venv\Scripts\python.exe $tool prepare "interview.mp4" --work-dir "interview/work"
+.venv\Scripts\python.exe $tool transcribe --work-dir "interview/work" --model tiny --device cpu --model-cache "models"
+.venv\Scripts\python.exe $tool audit --work-dir "interview/work" --run-id primary
 ```
 
-在 `interview/work/runs/primary/transcript.txt` 查看转写，重要数字需回听。Linux 和 macOS 请将 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`。仅安装了 Skill 时，也可直接使用技能目录的 `scripts/requirements.txt` 和 `scripts/recording.py`。
+在 `interview/work/runs/primary/transcript.txt` 查看转写。`verified` 只核验文件完整性，重要数字和术语仍需回听。换用 `small` 模型时，转写与核验命令都要改用新的 `--run-id`。Linux 和 macOS 请将 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`，将 `$tool` 换成脚本路径。更多选项见[运行说明](skills/interview-recording-review/references/local-runtime.md)。
+
+### 可选练习
+
+```text
+$interview-recording-review 复盘这段合成问答，保留时间并给一道复练题。
+02:10–02:45 问：为什么是 8 个线程？答：请求量不多，8 个应该够用。超过容量时会排队。
+```
+
+对照[示例报告](examples/synthetic-review.md)，检查“当时回答”和“建议答法”是否分开。
 
 ## 你会得到什么
 
