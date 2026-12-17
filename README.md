@@ -1,38 +1,38 @@
-# 面试录屏复盘 · interview-recording-review
+# Interview Recording Review
 
-**“为什么是 8 个线程？”你说“请求量不多”，面试官还想知道什么？**
+**“Why eight threads?” You said traffic was low. What else did the interviewer want to know?**
 
-给准备下一轮技术面试的求职者。这款中文 Skill 帮你从录屏、音频或转写里找回当时的问答，标出原时间，指出回答缺了什么，再出一道变式题让你重答。
+[简体中文](README.zh-CN.md) · [Read a full review](examples/synthetic-review.md) · [Install the Skill](#install-and-use-the-skill) · [Local transcription setup](skills/interview-recording-review/references/local-runtime.md)
 
-[![合成面试的 02:10 至 02:45，候选人凭直觉选择 8 个线程，复练时要考虑下游请求数。波形为示意。](docs/relisten.svg)](examples/synthetic-review.md)
+Preparing for another technical interview? This Chinese-language Skill reconstructs questions and answers from a screen recording, audio file or transcript. It keeps the original timestamps, points out what your answer left out and gives you a variation to try again.
 
-[看完整复盘](examples/synthetic-review.md) · [一键安装](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
+[![From 02:10 to 02:45 in a synthetic interview, the candidate guesses eight threads. The practice question asks how two extra calls per request would affect that choice. The waveform is illustrative.](docs/relisten.svg)](examples/synthetic-review.md)
 
-**试着重答**　用户总数不变，每个请求多查两个外部服务，8 个线程还够吗？先说清请求频率、每次要等多久、下游允许多少并发。没有测过的部分，列成待验证项。
+**Try again.** You have the same number of users, but each request now calls two more external services. Are eight threads still enough? Start with the request rate, how long each call waits and how much concurrency the downstream services allow. Flag anything you haven't measured.
 
-## 安装与使用
+## Install and use the Skill
 
-**一键安装 Prompt**　发给 Codex。
-
-```text
-按 https://github.com/wind127/interview-recording-review 的 README 安装 Skill，配好并验证本地转写，缺配置再问我，给我使用入口。
-```
-
-**正式安装与验收**
-
-1. 用 `skill-installer` 安装 [skills/interview-recording-review](skills/interview-recording-review)，或将这个文件夹完整复制到 Codex 的技能目录（默认 `~/.codex/skills/`）。保留已有同名安装、虚拟环境和配置，核对 `SKILL.md` 与 `scripts/recording.py`。
-2. 在技能目录外给转写单独建 Python 3.10+ 虚拟环境，安装技能自带的 `scripts/requirements.txt`。初次部署可用 CPU 和多语种 `tiny` 模型，缓存放在本地固定目录。首次下载需联网，通常无需密钥。缺下载权限或离线时，再请用户在本机配置网络或指定已有模型路径。**只处理已有转写**时可跳过语音环境。
-3. 用短合成语音验证下方 `prepare → transcribe → audit`，检查文本带原始时间、`segments` 大于 0 且 `verified` 为 `true`。返回技能、Python 和模型缓存的路径及可复用的命令。安装时不要搜索或处理用户的录屏。模型未就绪时说明尚缺的步骤。
-
-重启 Codex，在新对话用 `$` 找到 `interview-recording-review`。确认参与者同意、助手有权读取后，把下方路径换成自己的转写、音频或录屏。若安装与使用分属不同会话，附上前面返回的 Python 和模型路径。
+**Paste this prompt into Codex.**
 
 ```text
-$interview-recording-review 复盘 /path/to/interview.mp4，保留原时间，按追问整理问答和复练建议。
+Follow the README at https://github.com/wind127/interview-recording-review to install the Skill and set up and verify local transcription. Ask only for missing settings and show me how to start.
 ```
 
-### 在本地转写音视频
+### Installation and checks
 
-手动部署可从仓库安装相同依赖。以下命令适用于 Windows PowerShell，在本地新建的私有目录操作，将 `interview.mp4` 换成有权处理的文件路径。每份新录屏用独立的 `--work-dir`，切勿把结果提交到仓库。
+1. Use `skill-installer` to install [skills/interview-recording-review](skills/interview-recording-review) or copy the entire folder to the Codex skills directory (default `~/.codex/skills/`). Preserve any existing installation, virtual environment and configuration. Check for `SKILL.md` and `scripts/recording.py`.
+2. Outside the Skill folder, create a separate Python 3.10+ virtual environment for transcription and install the dependencies in the Skill's `scripts/requirements.txt`. Start with a CPU and the multilingual `tiny` model. Choose a stable local cache directory. The first download requires a connection and usually no key. If offline or missing download permissions, ask the user to configure access locally or point to an existing model. **Working from transcripts alone?** Skip the speech environment.
+3. Use a short synthetic speech clip to check the `prepare → transcribe → audit` sequence below. Confirm the transcript uses the original timestamps, `segments` is greater than 0 and `verified` is `true`. Return the paths to the Skill, Python and model cache, plus reusable commands. During installation, leave the user's recordings alone and do not search for them. If the model isn't ready, explain what remains.
+
+Restart Codex and type `$` in a new chat to find `interview-recording-review`. Confirm that participants consent and the assistant may read the material. Replace the path below with your transcript, audio or recording. If you're in a different session from the installation, include the Python and model paths you received.
+
+```text
+$interview-recording-review Review /path/to/interview.mp4. Keep the original timestamps, group questions and answers by follow-up and suggest practice exercises.
+```
+
+### Transcribe audio or video locally
+
+For manual setup, install the same dependencies from this repository. Run these commands in Windows PowerShell in a new private directory. Replace `interview.mp4` with a file you have permission to process. Use a separate `--work-dir` for each new recording. Keep the results out of the repository.
 
 ```powershell
 git clone https://github.com/wind127/interview-recording-review.git
@@ -44,52 +44,52 @@ $tool = "interview-recording-review/skills/interview-recording-review/scripts/re
 .venv\Scripts\python.exe $tool audit --work-dir "interview/work" --run-id primary
 ```
 
-在 `interview/work/runs/primary/transcript.txt` 查看转写。`verified` 只核验文件完整性，重要数字和术语仍需回听。换用 `small` 模型时，转写与核验命令都要改用新的 `--run-id`。Linux 和 macOS 请将 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`，将 `$tool` 换成脚本路径。更多选项见[运行说明](skills/interview-recording-review/references/local-runtime.md)。
+Read `interview/work/runs/primary/transcript.txt`. The `verified` flag checks file integrity only. Listen again to important numbers and terms. When trying the `small` model, use a new `--run-id` for both transcription and audit. On Linux and macOS, replace `.venv\Scripts\python.exe` with `.venv/bin/python` and `$tool` with the script path. See [runtime options](skills/interview-recording-review/references/local-runtime.md).
 
-### 可选练习
+### Optional practice
 
 ```text
-$interview-recording-review 复盘这段合成问答，保留时间并给一道复练题。
-02:10–02:45 问：为什么是 8 个线程？答：请求量不多，8 个应该够用。超过容量时会排队。
+$interview-recording-review Review this synthetic exchange. Keep the timestamps and give me one practice question.
+02:10–02:45 Interviewer — Why eight threads? Candidate — Traffic is low, so eight should be enough. Requests queue up when we exceed capacity.
 ```
 
-对照[示例报告](examples/synthetic-review.md)，检查“当时回答”和“建议答法”是否分开。
+Compare the response with the [sample report](examples/synthetic-review.md). Check that your original answer and the proposed answer appear separately.
 
-## 你会得到什么
+## What you get
 
-- 面试时间线与按追问链归并的真实问答。
-- 当时回答摘要、支持证据、理解缺口和未覆盖能力。
-- 按优先级排列的改进答法、需补事实和复练题。
-- 工具可用时增加一页 HTML 概览。Markdown 报告可独立使用。
+- A timeline and the actual questions and answers grouped by follow-up.
+- A summary of what you said, supporting evidence, gaps in understanding and skills the interview never covered.
+- Prioritized suggestions for stronger answers, facts to gather and questions to rehearse.
+- A one-page HTML overview when the tools are available. You can use the Markdown report on its own.
 
-本地脚本输出 `metadata.json`、音频、参考帧，以及分次运行的 JSONL、TXT、SRT 和运行状态。裁片转写仍使用原录屏时间；已完成的同配置结果可复用，失败结果保留，不把部分识别宣称为完整成功。
+The local script produces `metadata.json`, audio, reference frames and separate JSONL, TXT, SRT and status files for each run. Clips retain the source recording's timestamps. The script can reuse completed runs with matching settings. It preserves failed runs and marks partial transcription as incomplete.
 
-默认在录屏旁创建同名文件夹（去掉扩展名）：报告和概览放在根目录，核对材料放在`work/`。例如`面试录屏/某次面试.mp4`的结果保存到`面试录屏/某次面试/`；用户指定位置时以其要求为准。
+By default, the Skill creates a folder next to the recording using its name without the extension. The report and overview go at the top level and supporting material in `work/`. For example, `面试录屏/某次面试.mp4` produces `面试录屏/某次面试/` unless you specify another location.
 
-## 复盘前先确认
+## Before reviewing
 
-- 先征得录音参与者同意，去掉联系方式等无关信息。本地转写和助手读取材料是两个步骤，使用远程模型前请确认会发送哪些内容。
-- 自动转写可能漏词、误识别或产生幻觉；重要数字、术语与轻声片段需要复核。
-- 没有说话人自动识别；角色由实际语义与录音证据确认。
-- 当时回答、项目材料、技术补充与建议答法分开记录。
-- 不给未经校准的精确总分或通过概率，未覆盖不等于不掌握。
-- Skill 发布包只包含通用流程与合成示例，真实录屏和个人复盘是任务资料。
+- Get consent from the people recorded. Remove unrelated information such as contact details. Local transcription and assistant access are separate steps. Confirm what would leave your device before using a remote model.
+- Transcription can omit, mishear or invent words. Recheck numbers, technical terms and quiet passages.
+- There is no automatic speaker identification. Confirm roles from the conversation and recording.
+- Keep original answers, project materials, technical context and suggested answers separate.
+- Avoid precise overall scores or pass probabilities without calibration. An untested skill is still an open question.
+- The public Skill package includes only general procedures and synthetic examples. Real recordings and personal reviews belong with your own work.
 
-GPU、低显存、依赖兼容和重点裁片示例见[本地运行说明](skills/interview-recording-review/references/local-runtime.md)。CPU 是默认路径。需要 GPU 时按环境显式启用。[faster-whisper官方运行要求](https://github.com/SYSTRAN/faster-whisper#requirements)
+The [local runtime guide](skills/interview-recording-review/references/local-runtime.md) covers GPUs, low VRAM, dependency compatibility and selecting clips for closer review. CPU is the default. Enable GPU support explicitly for your environment. See the [faster-whisper requirements](https://github.com/SYSTRAN/faster-whisper#requirements).
 
-## 离线复听清单
+## Generate an offline listening checklist
 
-在仓库根目录运行下方命令，将 `WORK` 换成已有转写目录。使用其他运行编号时，请一并替换 `primary`。
+Run this in the repository root. Replace `WORK` with your transcription directory and `primary` with the run ID you used.
 
 ```bash
 python skills/interview-recording-review/scripts/recording.py audit --work-dir WORK --run-id primary
 ```
 
-`flagged` 列出需核对的行号。`relisten` 给出原录屏起止秒数和触发原因，不输出发言正文。脚本在两端各留两秒，限制在转写区间内，再合并相邻或重叠的窗口。旧任务缺少区间时按可用时间估算。遇到非有限质量值、布尔时间戳或越界概率会提示检查模型输出。
+`flagged` lists the lines to check. `relisten` gives start and end times in seconds on the original recording and the reason for each flag, without the spoken text. The script adds two seconds at each end within the transcribed range, then merges adjacent or overlapping windows. For older jobs without a recorded range, it estimates the bounds from available timestamps. Nonfinite quality values, Boolean timestamps and out-of-range probabilities trigger a prompt to inspect model output.
 
-新版完成时记录 JSONL、文本及字幕的 SHA-256，复用或核对前逐一检查。文件改动后请保留原目录，换一个 run-id 重新转写。旧版没有校验值，可以查阅，核对输出 `verified=false`，不会自动复用。校验值只反映文件一致性，不能证明识别准确或来源真实。
+Current runs record SHA-256 digests of the JSONL, text and subtitles on completion. The script checks each file before reuse or audit. If a file changes, keep the original directory and transcribe under a different run ID. You can read older runs without checksums. Their audits return `verified=false` and they are never reused automatically. Checksums establish file consistency. They cannot prove recognition accuracy or authenticity.
 
-## 目录
+## Files
 
 ```text
 skills/interview-recording-review/
@@ -104,14 +104,14 @@ examples/synthetic-review.md
 tests/test_recording.py
 ```
 
-## 验证
+## Verification
 
-[离线评测与复跑方法](evals/QUALITY.md)使用合成样例检验转写片段能否作为引文。
+The [offline evaluation and replay guide](evals/QUALITY.md) uses synthetic examples to test whether transcript excerpts can serve as quotations.
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-测试涵盖裁片原时间偏移、越界时间、重复/低置信信号、生成中失败的部分结果保留、完成结果复用及变动音频拒绝。另应在本地用可访问的短音视频做`prepare → transcribe`冒烟检查；转写可读并不证明逐字准确。
+The tests cover clip offsets, out-of-range timestamps, repetition and low-confidence signals, retaining partial output after failure, reusing completed runs and rejecting modified audio. Also run a local `prepare → transcribe` smoke test with a short, authorized recording. A readable transcript can still contain errors.
 
-采用[MIT许可证](LICENSE)。
+[MIT license](LICENSE)
