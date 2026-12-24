@@ -2,7 +2,9 @@
 
 **“Why eight threads?” You said traffic was low. What else did the interviewer want to know?**
 
-[简体中文](README.zh-CN.md) · [Read a full review](examples/synthetic-review.md) · [Install the Skill](#install-and-use-the-skill) · [Local transcription setup](skills/interview-recording-review/references/local-runtime.md)
+**English** · [简体中文](README.zh-CN.md) · [Read a full review](examples/synthetic-review.md) · [Install the Skill](#install-and-use-the-skill) · [Local transcription setup](skills/interview-recording-review/references/local-runtime.md)
+
+![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)
 
 Preparing for another technical interview? This Chinese-language Skill reconstructs questions and answers from a screen recording, audio file or transcript. It keeps the original timestamps, points out what your answer left out and gives you a variation to try again.
 

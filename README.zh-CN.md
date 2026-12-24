@@ -2,7 +2,9 @@
 
 **“为什么是 8 个线程？”你说“请求量不多”，面试官还想知道什么？**
 
-[English](README.md) · [看完整复盘](examples/synthetic-review.md) · [一键安装](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
+[English](README.md) · **简体中文** · [看完整复盘](examples/synthetic-review.md) · [一键安装](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
+
+![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)
 
 给准备下一轮技术面试的求职者。这款中文 Skill 帮你从录屏、音频或转写里找回当时的问答，标出原时间，指出回答缺了什么，再出一道变式题让你重答。
 
