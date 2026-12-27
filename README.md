@@ -1,24 +1,30 @@
 # Interview Recording Review
 
-**“Why eight threads?” You said traffic was low. What else did the interviewer want to know?**
-
 **English** · [简体中文](README.zh-CN.md) · [Read a full review](examples/synthetic-review.md) · [Install the Skill](#install-and-use-the-skill) · [Local transcription setup](skills/interview-recording-review/references/local-runtime.md)
 
-![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)
+**“Why eight threads?” At 02:10, you answered “Traffic was low.”**
 
-Preparing for another technical interview? This Chinese-language Skill reconstructs questions and answers from a screen recording, audio file or transcript. It keeps the original timestamps, points out what your answer left out and gives you a variation to try again.
+Preparing for a second technical interview in Chinese? This Codex skill turns a recording or transcript into timestamped questions, gaps in your answers and a new question you can rehearse.
 
 [![From 02:10 to 02:45 in a synthetic interview, the candidate guesses eight threads. The practice question asks how two extra calls per request would affect that choice. The waveform is illustrative.](docs/relisten.svg)](examples/synthetic-review.md)
 
-**Try again.** You have the same number of users, but each request now calls two more external services. Are eight threads still enough? Start with the request rate, how long each call waits and how much concurrency the downstream services allow. Flag anything you haven't measured.
+**Try this [mock interview](examples/synthetic-review.md).** Each request now makes two extra service calls. Are eight threads enough? State the request rate, wait time and downstream concurrency limits you would need to measure.
 
 ## Install and use the Skill
 
-**Paste this prompt into Codex.**
+**Paste into Codex.** Audio setup downloads the model on first use. For an existing transcript, install just the skill and skip the speech runtime.
 
 ```text
-Follow the README at https://github.com/wind127/interview-recording-review to install the Skill and set up and verify local transcription. Ask only for missing settings and show me how to start.
+Install https://github.com/wind127/interview-recording-review and verify local transcription with synthetic speech only.
 ```
+
+**First practice.** After restarting Codex, try this fictional exchange before opening a recording.
+
+```text
+$interview-recording-review Review this exchange in Chinese and suggest one follow-up question. 02:10–02:45 问：为什么配 8 个线程？答：请求量不多，8 个应该够用。
+```
+
+Check that the review keeps **02:10–02:45** and marks capacity as **unverified**.
 
 ### Installation and checks
 
@@ -117,3 +123,7 @@ python -m unittest discover -s tests -v
 The tests cover clip offsets, out-of-range timestamps, repetition and low-confidence signals, retaining partial output after failure, reusing completed runs and rejecting modified audio. Also run a local `prepare → transcribe` smoke test with a short, authorized recording. A readable transcript can still contain errors.
 
 [MIT license](LICENSE)
+
+---
+
+![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)

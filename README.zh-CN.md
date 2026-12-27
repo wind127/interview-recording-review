@@ -1,24 +1,30 @@
 # 面试录屏复盘 · interview-recording-review
 
-**“为什么是 8 个线程？”你说“请求量不多”，面试官还想知道什么？**
-
 [English](README.md) · **简体中文** · [看完整复盘](examples/synthetic-review.md) · [一键安装](#安装与使用) · [本地转写配置](skills/interview-recording-review/references/local-runtime.md)
 
-![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)
+**02:10，面试官问“为什么配 8 个线程？”你只答了“请求量不多”。**
 
-给准备下一轮技术面试的求职者。这款中文 Skill 帮你从录屏、音频或转写里找回当时的问答，标出原时间，指出回答缺了什么，再出一道变式题让你重答。
+准备下一轮技术面试时，用这款中文 Codex 技能从录屏、音频或转写里找回原问答，定位漏答的细节，再换一道题练习。
 
 [![合成面试的 02:10 至 02:45，候选人凭直觉选择 8 个线程，复练时要考虑下游请求数。波形为示意。](docs/relisten.svg)](examples/synthetic-review.md)
 
-**试着重答**　用户总数不变，每个请求多查两个外部服务，8 个线程还够吗？先说清请求频率、每次要等多久、下游允许多少并发。没有测过的部分，列成待验证项。
+**拿[合成案例](examples/synthetic-review.md)练一次。** 每个请求多查两个外部服务，8 个线程还够吗？先列出请求频率、每次等待时间和下游并发限制，标出还没测过的量。
 
 ## 安装与使用
 
-**一键安装 Prompt**　发给 Codex。
+**一键安装 Prompt**　复制给 Codex。转写模型首次使用需要下载。已有文字稿时，只装技能即可。
 
 ```text
-按 https://github.com/wind127/interview-recording-review 的 README.zh-CN.md 安装 Skill，配好并验证本地转写，缺配置再问我，给我使用入口。
+按 https://github.com/wind127/interview-recording-review 安装技能，仅用合成语音验证本地转写。
 ```
+
+**首次练习。** 重启 Codex 后先试这段虚构问答，无需打开录屏。
+
+```text
+$interview-recording-review 复盘这段问答，给一道追问题。02:10–02:45 问：为什么配 8 个线程？答：请求量不多，8 个应该够用。
+```
+
+核对复盘是否保留 **02:10–02:45**，并把容量是否合理标成**尚未验证**。
 
 **正式安装与验收**
 
@@ -117,3 +123,7 @@ python -m unittest discover -s tests -v
 测试涵盖裁片原时间偏移、越界时间、重复/低置信信号、生成中失败的部分结果保留、完成结果复用及变动音频拒绝。另应在本地用可访问的短音视频做`prepare → transcribe`冒烟检查；转写可读并不证明逐字准确。
 
 采用[MIT许可证](LICENSE)。
+
+---
+
+![privacy](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square) ![stack](https://img.shields.io/badge/stack-Agent%20Skill%20%7C%20Whisper-3265bc?style=flat-square) [![license](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Quality](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml/badge.svg)](https://github.com/wind127/interview-recording-review/actions/workflows/quality.yml)
