@@ -193,8 +193,10 @@ def write_results(segments, output, offset, length, state, state_path):
             count += 1
             flagged += bool(row['quality_flags'])
             raw.write(json.dumps(row, ensure_ascii=False) + '\n'); raw.flush()
-            txt.write(f"[{timestamp(row['start'])}–{timestamp(row['end'])}] {row['text']}\n"); txt.flush()
-            srt.write(f"{count}\n{timestamp(row['start'], True)} --> {timestamp(row['end'], True)}\n{row['text']}\n\n"); srt.flush()
+            # Blank lines end SRT cues. Keep model line breaks only in the JSONL evidence.
+            caption = ' '.join(part.strip() for part in row['text'].splitlines() if part.strip())
+            txt.write(f"[{timestamp(row['start'])}–{timestamp(row['end'])}] {caption}\n"); txt.flush()
+            srt.write(f"{count}\n{timestamp(row['start'], True)} --> {timestamp(row['end'], True)}\n{caption}\n\n"); srt.flush()
             state.update(segments_written=count, flagged_segments=flagged,
                          discarded_segments=discarded, last_emitted_end=row['end'])
             if row['end'] - offset >= progress_at:

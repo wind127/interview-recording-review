@@ -81,6 +81,16 @@ class Tests(unittest.TestCase):
         module.BatchedInferencePipeline = object
         return module
 
+    def test_blank_lines_do_not_split_cues_or_destroy_raw_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            text = '第一行\r\n\r\n第二行'
+            recording.write_results([Segment(0, 1, text)], output, 0, 2, {}, output / 'run.json')
+            self.assertEqual(json.loads((output / 'segments.jsonl').read_text(encoding='utf-8'))['text'], text)
+            cue = (output / 'transcript.srt').read_text(encoding='utf-8')
+            self.assertEqual(cue, '1\n00:00:00,000 --> 00:00:01,000\n第一行 第二行\n\n')
+            self.assertEqual(len((output / 'transcript.txt').read_text(encoding='utf-8').splitlines()), 1)
+
     def test_midstream_failure_preserves_partial_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
