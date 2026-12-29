@@ -10,12 +10,14 @@
 
 **拿[合成案例](examples/synthetic-review.md)练一次。** 每个请求多查两个外部服务，8 个线程还够吗？先列出请求频率、每次等待时间和下游并发限制，标出还没测过的量。
 
-## 安装与使用
+<a id="安装与使用"></a>
+
+## 快速开始
 
 **一键安装 Prompt**　复制给 Codex。转写模型首次使用需要下载。已有文字稿时，只装技能即可。
 
 ```text
-按 https://github.com/wind127/interview-recording-review 安装技能，仅用合成语音验证本地转写。
+请按 https://github.com/wind127/interview-recording-review 安装技能，保留已有版本不覆盖，仅在本地转写下方合成练习音频，返回首个时间戳、片段数和核验结果。
 ```
 
 **首次练习。** 重启 Codex 后先试这段虚构问答，无需打开录屏。
@@ -40,19 +42,41 @@ $interview-recording-review 复盘 /path/to/interview.mp4，保留原时间，�
 
 ### 在本地转写音视频
 
-手动部署可从仓库安装相同依赖。以下命令适用于 Windows PowerShell，在本地新建的私有目录操作，将 `interview.mp4` 换成有权处理的文件路径。每份新录屏用独立的 `--work-dir`，切勿把结果提交到仓库。
+**准备独立的测试目录。** 需要 Git、Python 3.10+ 和 Windows PowerShell。在仓库外新建本地私有目录，打开终端。下面的语音示例还需要已安装的简体中文语音包，无需麦克风或个人录屏。
 
 ```powershell
 git clone https://github.com/wind127/interview-recording-review.git
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r interview-recording-review/requirements.txt
 $tool = "interview-recording-review/skills/interview-recording-review/scripts/recording.py"
-.venv\Scripts\python.exe $tool prepare "interview.mp4" --work-dir "interview/work"
-.venv\Scripts\python.exe $tool transcribe --work-dir "interview/work" --model tiny --device cpu --model-cache "models"
-.venv\Scripts\python.exe $tool audit --work-dir "interview/work" --run-id primary
 ```
 
-在 `interview/work/runs/primary/transcript.txt` 查看转写。`verified` 只核验文件完整性，重要数字和术语仍需回听。换用 `small` 模型时，转写与核验命令都要改用新的 `--run-id`。Linux 和 macOS 请将 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`，将 `$tool` 换成脚本路径。更多选项见[运行说明](skills/interview-recording-review/references/local-runtime.md)。
+**生成练习音频。** 在同一个终端运行下方命令，合成一段有关线程数量的普通话问答。如果没有中文语音包，可改用本机合成的普通话 WAV 文件，命名为 `practice.wav`，跳过这段命令。
+
+```powershell
+if (Test-Path -LiteralPath 'practice.wav') { throw 'Choose a fresh folder.' }
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::NotSet, [System.Speech.Synthesis.VoiceAge]::NotSet, 0, [CultureInfo]'zh-CN')
+    $voice.SetOutputToWaveFile((Join-Path $PWD 'practice.wav'))
+    $voice.Speak('为什么设置八个线程？因为请求量不多，我觉得八个线程应该够用。')
+} finally {
+    $voice.Dispose()
+}
+```
+
+**转写并核对样例。** 继续在同一个终端运行，首次下载模型需要一些时间。
+
+```powershell
+.venv\Scripts\python.exe $tool prepare "practice.wav" --work-dir "practice/work"
+.venv\Scripts\python.exe $tool transcribe --work-dir "practice/work" --model tiny --device cpu --language zh --model-cache "models"
+.venv\Scripts\python.exe $tool audit --work-dir "practice/work" --run-id primary
+```
+
+确认 **`segments` 大于 0** 且 **`"verified": true`**。打开 `practice/work/runs/primary/transcript.txt`，找到有文字的片段，确认起止时间在音频时长内，回听对应原声。核验只检查文件完整性。一次 CPU 实测中，`tiny` 输出了两段，却听错了“请求量不多”。试着回听这句话，再核对线程数。
+
+**使用自己的素材时**，把 `practice.wav` 换成获准处理的文件路径，并在三条命令里统一使用新的 `--work-dir`，结果保存在仓库外。换用 `small` 模型时，转写与核验命令都要改用新的 `--run-id`。Linux 和 macOS 用户请自备合成 WAV，把 `.venv\Scripts\python.exe` 换成 `.venv/bin/python`，把 `$tool` 换成脚本路径。更多选项见[运行说明](skills/interview-recording-review/references/local-runtime.md)。
 
 ### 可选练习
 

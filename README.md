@@ -10,12 +10,14 @@ Preparing for a second technical interview in Chinese? This Codex skill turns a 
 
 **Try this [mock interview](examples/synthetic-review.md).** Each request now makes two extra service calls. Are eight threads enough? State the request rate, wait time and downstream concurrency limits you would need to measure.
 
-## Install and use the Skill
+<a id="install-and-use-the-skill"></a>
+
+## Quick start
 
 **Paste into Codex.** Audio setup downloads the model on first use. For an existing transcript, install just the skill and skip the speech runtime.
 
 ```text
-Install https://github.com/wind127/interview-recording-review and verify local transcription with synthetic speech only.
+Install the skill from https://github.com/wind127/interview-recording-review without replacing an existing copy, transcribe only the synthetic practice clip locally and report its first timestamp, segment count and audit result.
 ```
 
 **First practice.** After restarting Codex, try this fictional exchange before opening a recording.
@@ -40,19 +42,41 @@ $interview-recording-review Review /path/to/interview.mp4. Keep the original tim
 
 ### Transcribe audio or video locally
 
-For manual setup, install the same dependencies from this repository. Run these commands in Windows PowerShell in a new private directory. Replace `interview.mp4` with a file you have permission to process. Use a separate `--work-dir` for each new recording. Keep the results out of the repository.
+**Set up a private test folder.** Use Git, Python 3.10+ and Windows PowerShell in a new folder outside the repository. The speech example also needs a local Simplified Chinese voice. It uses no microphone or personal recordings.
 
 ```powershell
 git clone https://github.com/wind127/interview-recording-review.git
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r interview-recording-review/requirements.txt
 $tool = "interview-recording-review/skills/interview-recording-review/scripts/recording.py"
-.venv\Scripts\python.exe $tool prepare "interview.mp4" --work-dir "interview/work"
-.venv\Scripts\python.exe $tool transcribe --work-dir "interview/work" --model tiny --device cpu --model-cache "models"
-.venv\Scripts\python.exe $tool audit --work-dir "interview/work" --run-id primary
 ```
 
-Read `interview/work/runs/primary/transcript.txt`. The `verified` flag checks file integrity only. Listen again to important numbers and terms. When trying the `small` model, use a new `--run-id` for both transcription and audit. On Linux and macOS, replace `.venv\Scripts\python.exe` with `.venv/bin/python` and `$tool` with the script path. See [runtime options](skills/interview-recording-review/references/local-runtime.md).
+**Make a short WAV.** In the same terminal, synthesize a question about choosing eight threads and a reply about low traffic. If you have no Chinese voice installed, use a locally generated Mandarin WAV named `practice.wav` and skip this block.
+
+```powershell
+if (Test-Path -LiteralPath 'practice.wav') { throw 'Choose a fresh folder.' }
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::NotSet, [System.Speech.Synthesis.VoiceAge]::NotSet, 0, [CultureInfo]'zh-CN')
+    $voice.SetOutputToWaveFile((Join-Path $PWD 'practice.wav'))
+    $voice.Speak('为什么设置八个线程？因为请求量不多，我觉得八个线程应该够用。')
+} finally {
+    $voice.Dispose()
+}
+```
+
+**Transcribe and check the example** in the same terminal. Allow time for the first model download.
+
+```powershell
+.venv\Scripts\python.exe $tool prepare "practice.wav" --work-dir "practice/work"
+.venv\Scripts\python.exe $tool transcribe --work-dir "practice/work" --model tiny --device cpu --language zh --model-cache "models"
+.venv\Scripts\python.exe $tool audit --work-dir "practice/work" --run-id primary
+```
+
+Look for **`segments` greater than 0** and **`"verified": true`**. Open `practice/work/runs/primary/transcript.txt`, check that a nonempty line has a time range within the clip and replay it. The audit checks file integrity only. In one CPU run, `tiny` returned two segments but misheard “请求量不多” (low request volume). Listen for the phrase and check the thread count yourself.
+
+**For your own material**, replace `practice.wav` with an authorized file and use a new `--work-dir` in all three commands. Keep results outside the repository. When trying the `small` model, use a new `--run-id` for transcription and audit. On Linux and macOS, supply a synthetic WAV, replace `.venv\Scripts\python.exe` with `.venv/bin/python` and `$tool` with the script path. See [runtime options](skills/interview-recording-review/references/local-runtime.md).
 
 ### Optional practice
 
