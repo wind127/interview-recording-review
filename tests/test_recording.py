@@ -1,10 +1,13 @@
 """验证时间、证据保存及复用，不把识别文本当作准确率测试。"""
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
@@ -119,6 +122,184 @@ class Tests(unittest.TestCase):
             state = json.loads((output / 'run.json').read_text(encoding='utf-8'))
             self.assertEqual(state['status'], 'complete')
             self.assertEqual(state['processed_original_range'], [280, 282])
+
+    def test_run_without_state_preserves_existing_evidence(self):
+        for name in (*recording.RESULT_FILES, 'clip.flac'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                args = self.setup_work(work)
+                output = work / 'runs/primary'
+                output.mkdir(parents=True)
+                (output / name).write_bytes(b'previous run')
+                with patch.dict(sys.modules, {'faster_whisper': self.fake_runtime()}):
+                    with self.assertRaises(FileExistsError):
+                        recording.transcribe(args)
+                self.assertEqual((output / name).read_bytes(), b'previous run')
+                self.assertFalse((output / 'run.json').exists())
+
+    def test_save_json_does_not_claim_an_unrelated_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            previous = work / 'run.json.tmp'
+            previous.write_bytes(b'previous run')
+            recording.save_json(work / 'run.json', {'status': 'complete'})
+            self.assertEqual(previous.read_bytes(), b'previous run')
+
+    def prepare_fixture(self, work, *args):
+        source = work / 'source.mkv'
+        source.write_bytes(b'synthetic')
+        stream = types.SimpleNamespace(index=0, type='audio', codec_context=types.SimpleNamespace(name='flac'))
+        streams = type('Streams', (list,), {'audio': [stream], 'video': [object()]})([stream])
+        av = types.SimpleNamespace(time_base=1, open=lambda _: nullcontext(
+            types.SimpleNamespace(streams=streams, duration=2)))
+        def audio(executable, source, destination, start, duration):
+            destination.write_bytes(b'new audio')
+        options = recording.parser().parse_args([
+            'prepare', str(source), '--work-dir', str(work), '--frame-every', '1', *args])
+        with patch.dict(sys.modules, {'av': av}), patch.object(recording, 'ffmpeg_executable'), \
+                patch.object(recording, 'extract_audio', side_effect=audio):
+            recording.prepare(options)
+
+    def test_prepare_protects_orphans_even_without_metadata(self):
+        for name in ('audio.flac', 'frames/frame-0000000000.jpg'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                target = work / name
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(b'keep me')
+                with patch.object(recording.subprocess, 'run'), self.assertRaises(FileExistsError):
+                    self.prepare_fixture(work)
+                self.assertEqual(target.read_bytes(), b'keep me')
+                self.assertFalse((work / 'metadata.json').exists())
+                if name.startswith('frames/'):
+                    self.assertFalse((work / 'audio.flac').exists())
+
+    def test_failed_frame_extraction_keeps_last_preparation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            self.setup_work(work)
+            old = {path.name: path.read_bytes() for path in work.iterdir()}
+            with patch.object(recording.subprocess, 'run', side_effect=RuntimeError('frame')), \
+                    self.assertRaisesRegex(RuntimeError, 'frame'):
+                self.prepare_fixture(work, '--force')
+            for name, value in old.items():
+                self.assertEqual((work / name).read_bytes(), value)
+
+    def test_locked_metadata_rolls_back_audio_and_reference_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            self.setup_work(work)
+            (work / 'frames').mkdir()
+            prior = work / 'frames/frame-0000000000.jpg'
+            prior.write_bytes(b'old frame')
+            old = {file: file.read_bytes() for file in work.rglob('*') if file.is_file()}
+            publish = recording.publish
+            def fail_last(staged, destination, overwrite):
+                if destination == work / 'metadata.json':
+                    raise PermissionError('index locked')
+                publish(staged, destination, overwrite)
+            def make_frame(command, **kwargs):
+                Path(command[-1]).write_bytes(b'fresh image')
+            with patch.object(recording, 'publish', side_effect=fail_last), \
+                    patch.object(recording.subprocess, 'run', side_effect=make_frame), \
+                    self.assertRaisesRegex(PermissionError, 'index locked'):
+                self.prepare_fixture(work, '--force')
+            for file, value in old.items():
+                self.assertEqual(file.read_bytes(), value)
+            self.assertFalse((work / 'frames/frame-0000001000.jpg').exists())
+
+    def test_missing_frame_does_not_reuse_a_stale_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            old = work / 'frames/frame-0000000000.jpg'
+            old.parent.mkdir()
+            old.write_bytes(b'old image')
+            with patch.object(recording.subprocess, 'run'):
+                self.prepare_fixture(work, '--force')
+            meta = json.loads((work / 'metadata.json').read_text(encoding='utf-8'))
+            self.assertEqual(meta['frames'], [])
+            self.assertEqual(old.read_bytes(), b'old image')
+
+    def test_changing_source_aborts_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            def append_source(*args, **kwargs):
+                with (work / 'source.mkv').open('ab') as stream:
+                    stream.write(b'still recording')
+            with patch.object(recording.subprocess, 'run', side_effect=append_source):
+                with self.assertRaisesRegex(ValueError, '输入媒体发生变化'):
+                    self.prepare_fixture(work)
+            self.assertFalse((work / 'audio.flac').exists())
+            self.assertFalse((work / 'metadata.json').exists())
+
+    def test_recovery_copy_survives_a_rollback_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            original = work / 'audio.flac'
+            original.write_bytes(b'old audio')
+            staging = work / 'staging'
+            staging.mkdir()
+            (staging / 'audio.flac').write_bytes(b'new audio')
+            (staging / 'metadata.json').write_bytes(b'new metadata')
+            replace = Path.replace
+            def fail_after_audio(path, target):
+                if path == staging / 'audio.flac':
+                    return replace(path, target)
+                raise PermissionError('locked')
+            with patch.object(Path, 'replace', fail_after_audio), self.assertRaisesRegex(RuntimeError, '备份'):
+                recording.publish_preparation(staging, work, [], True)
+            backups = list(work.glob('.prepare-backup-*/audio.flac'))
+            self.assertEqual([p.read_bytes() for p in backups], [b'old audio'])
+
+    def test_frame_step_cannot_reuse_millisecond_filenames(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(recording.subprocess, 'run'):
+            with self.assertRaisesRegex(ValueError, 'frame-every'):
+                self.prepare_fixture(Path(directory), '--frame-every', '0.0009')
+
+    def test_header_only_audio_is_rejected_but_silence_with_samples_is_valid(self):
+        frames = []
+        container = types.SimpleNamespace(streams=types.SimpleNamespace(audio=[object()]),
+                                          decode=lambda **kwargs: iter(frames))
+        av = types.SimpleNamespace(open=lambda _: nullcontext(container))
+        with patch.dict(sys.modules, {'av': av}), patch.object(recording.subprocess, 'run'):
+            with self.assertRaisesRegex(ValueError, '采样'):
+                recording.extract_audio('ffmpeg', 'input.mkv', Path('test.flac'), 2, 1)
+            frames.append(types.SimpleNamespace(samples=16000))
+            recording.extract_audio('ffmpeg', 'input.mkv', Path('test.flac'), 0, 1)
+
+    def test_new_state_cannot_replace_a_concurrent_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'run.json'
+            recording.save_json(path, {'status': 'running'}, overwrite=False)
+            with self.assertRaises(FileExistsError):
+                recording.save_json(path, {'status': 'complete'}, overwrite=False)
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'status': 'running'})
+
+    def test_real_clip_keeps_audio_offset_and_packet_gaps(self):
+        try:
+            import av
+            ffmpeg = recording.ffmpeg_executable(os.environ.get('IMAGEIO_FFMPEG_EXE'))
+        except (ImportError, RuntimeError):
+            self.skipTest('需要 PyAV 和 FFmpeg')
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'source.mkv'
+            dest = Path(directory) / 'clip.flac'
+            # The picture starts at zero. Sound starts at 0.5 s with a 50 ms gap at 1 s.
+            subprocess.run([
+                ffmpeg, '-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=size=64x48:duration=2',
+                '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=16000:duration=2',
+                '-af', "asetnsamples=n=160,aselect='between(t,0.5,0.99)+gte(t,1.05)'",
+                '-c:v', 'ffv1', '-c:a', 'pcm_s16le', str(source)
+            ], check=True, timeout=30)
+            recording.extract_audio(ffmpeg, source, dest, 0.25, 1.5)
+            with av.open(str(dest)) as audio:
+                pcm = b''.join(bytes(frame.planes[0])[:frame.samples * 2]
+                               for frame in audio.decode(audio=0))
+            self.assertEqual(len(pcm), 48000)
+            self.assertFalse(any(pcm[:8000]))
+            self.assertTrue(any(pcm[8000:24000]))
+            self.assertFalse(any(pcm[24000:25600]))
+            self.assertTrue(any(pcm[25600:]))
 
     def test_modified_output_cannot_be_reused_or_marked_verified(self):
         with tempfile.TemporaryDirectory() as directory:

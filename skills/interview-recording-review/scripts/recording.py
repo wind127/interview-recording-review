@@ -15,6 +15,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
 
 
 def mapping(value):
@@ -27,11 +28,30 @@ def mapping(value):
     raise TypeError(f'Unsupported record type: {type(value).__name__}')
 
 
-def save_json(path, value):
+def publish(staged, destination, overwrite):
+    """Install a completed file without clobbering a concurrent writer."""
+    if overwrite:
+        staged.replace(destination)
+    elif os.name == 'nt':
+        # Windows rename fails if the destination already exists.
+        staged.rename(destination)
+    else:
+        try:
+            os.link(staged, destination)
+        except FileExistsError:
+            raise
+        except OSError:
+            # Filesystems without hard links still support exclusive creation.
+            with staged.open('rb') as src, destination.open('xb') as dst:
+                shutil.copyfileobj(src, dst)
+
+
+def save_json(path, value, *, overwrite=True):
     path = Path(path)
-    temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
-    temporary.replace(path)
+    with TemporaryDirectory(dir=path.parent) as scratch:
+        temporary = Path(scratch) / path.name
+        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
+        publish(temporary, path, overwrite)
 
 
 def fingerprint(path):
@@ -78,16 +98,95 @@ def ffmpeg_executable(explicit=None):
 
 
 def extract_audio(executable, source, destination, start, duration):
-    temporary = destination.with_name(destination.stem + '.partial.flac')
-    subprocess.run([executable, '-hide_banner', '-loglevel', 'error', '-y',
+    import av
+
+    # FLAC has no packet timestamps. Trim to real input samples first, then
+    # preserve late audio starts and gaps as silence on the recording timeline.
+    timeline = f'atrim=start=0:end={duration},aresample=16000:async=1:min_hard_comp=0.005:first_pts=0'
+    subprocess.run([executable, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
                     '-ss', str(start), '-i', str(source), '-t', str(duration),
-                    '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(temporary)], check=True)
-    temporary.replace(destination)
+                    '-vn', '-af', timeline, '-ac', '1', '-ar', '16000', '-c:a', 'flac', str(destination)],
+                   check=True)
+    # FFmpeg can exit successfully with only a FLAC header past the end of a short audio track.
+    with av.open(str(destination)) as audio:
+        if not audio.streams.audio or not any(frame.samples for frame in audio.decode(audio=0)):
+            raise ValueError('选区中没有可解码的音频采样，请检查音轨和起止时间。')
+
+
+def check_target(path, source, overwrite):
+    if path.resolve() == source:
+        raise ValueError('输入文件不能被准备结果覆盖。')
+    if not overwrite and os.path.lexists(path):
+        raise FileExistsError(f'已有 {path.name}，请复用结果、换工作目录或明确使用--force。')
+
+
+def capture_frames(executable, source, work, staging, start, end, step, overwrite):
+    frames = []
+    (staging / 'frames').mkdir()
+    previous_ms = -1
+    for number in range(math.ceil((end - start) / step)):
+        sec = start + number * step
+        if sec >= end:
+            break
+        # Adjacent half-millisecond ties can round to the same even integer.
+        previous_ms = max(previous_ms + 1, round(sec * 1000))
+        name = f'frames/frame-{previous_ms:010d}.jpg'
+        check_target(work / name, source, overwrite)
+        frame = staging / name
+        subprocess.run([executable, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
+                        '-ss', str(sec), '-i', str(source), '-frames:v', '1',
+                        '-vf', 'scale=1280:-2', str(frame)], check=True)
+        if frame.is_file() and frame.stat().st_size:
+            frames.append({'time_seconds': sec, 'file': name})
+    return frames
+
+
+def publish_preparation(staging, work, frames, overwrite):
+    """Keep the old files recoverable until the new index is in place."""
+    names = ['audio.flac', *(frame['file'] for frame in frames), 'metadata.json']
+    if frames:
+        (work / 'frames').mkdir(exist_ok=True)
+    # Keep backups outside staging in case restoring a locked file also fails.
+    backup = Path(mkdtemp(dir=work, prefix='.prepare-backup-')) if overwrite else None
+    installed = []
+    try:
+        for name in names:
+            target = work / name
+            previous = None
+            if backup and os.path.lexists(target):
+                if not target.is_file() or target.is_symlink():
+                    raise FileExistsError(f'不能替换非常规文件：{name}')
+                previous = backup / target.name
+                try:
+                    os.link(target, previous)
+                except OSError:
+                    shutil.copy2(target, previous)
+            publish(staging / name, target, overwrite)
+            installed.append((target, previous))
+    except (Exception, KeyboardInterrupt):
+        # Do not discard backups if the rollback itself is interrupted.
+        recovery, backup = backup, None
+        try:
+            for target, previous in reversed(installed):
+                if previous is None:
+                    target.unlink()
+                else:
+                    previous.replace(target)
+        except OSError as error:
+            detail = f'请保留工作目录下的 {recovery.name} 备份。' if recovery else '请核对工作目录。'
+            raise RuntimeError('未能还原全部准备结果。' + detail) from error
+        backup = recovery
+        raise
+    finally:
+        if backup:
+            for copy in backup.iterdir():
+                copy.unlink()
+            backup.rmdir()
 
 
 def prepare(args):
-    if not args.no_frames and (not math.isfinite(args.frame_every) or args.frame_every <= 0):
-        raise ValueError('--frame-every需为大于0的有限秒数。')
+    if not args.no_frames and (not math.isfinite(args.frame_every) or args.frame_every < 0.001):
+        raise ValueError('--frame-every需为至少0.001的有限秒数，帧文件名精确到毫秒。')
     try:
         import av
     except ImportError as error:
@@ -96,11 +195,10 @@ def prepare(args):
     if not source.is_file():
         raise FileNotFoundError('输入媒体不存在。')
     work = Path(args.work_dir).expanduser().resolve()
-    if work == source or (work / 'audio.flac').resolve() == source:
-        raise ValueError('输入文件不能被输出音频覆盖。')
     work.mkdir(parents=True, exist_ok=True)
-    if (work / 'metadata.json').exists() and not args.force:
-        raise FileExistsError('已有准备结果；请复用它、换工作目录或明确使用--force。')
+    for name in ('metadata.json', 'audio.flac'):
+        check_target(work / name, source, args.force)
+    before = source.stat()
     with av.open(str(source)) as container:
         if not container.streams.audio:
             raise ValueError('媒体没有音轨。')
@@ -115,27 +213,24 @@ def prepare(args):
                    for s in container.streams]
     start, end = selection(0, float(duration), args.start, args.end)
     executable = ffmpeg_executable(args.ffmpeg)
-    audio = work / 'audio.flac'
-    extract_audio(executable, source, audio, start, end - start)
-    frames = []
-    if has_video and not args.no_frames:
-        frame_dir = work / 'frames'
-        frame_dir.mkdir(exist_ok=True)
-        sec = start
-        while sec < end:
-            frame = frame_dir / f'frame-{round(sec * 1000):010d}.jpg'
-            subprocess.run([executable, '-hide_banner', '-loglevel', 'error', '-y',
-                            '-ss', str(sec), '-i', str(source), '-frames:v', '1',
-                            '-vf', 'scale=1280:-2', str(frame)], check=True)
-            if frame.is_file():
-                frames.append({'time_seconds': sec, 'file': frame.relative_to(work).as_posix()})
-            sec += args.frame_every
-    stat = source.stat()
-    metadata = {'schema_version': 1, 'source': str(source), 'source_bytes': stat.st_size,
-                'source_mtime_ns': stat.st_mtime_ns, 'duration_seconds': duration,
-                'selection_start': start, 'selection_end': end, 'streams': streams,
-                'audio': 'audio.flac', 'audio_sha256': fingerprint(audio), 'frames': frames}
-    save_json(work / 'metadata.json', metadata)
+    # A failed extraction must leave the previous audio and frame index usable.
+    with TemporaryDirectory(dir=work) as scratch:
+        staging = Path(scratch)
+        audio = staging / 'audio.flac'
+        extract_audio(executable, source, audio, start, end - start)
+        frames = []
+        if has_video and not args.no_frames:
+            frames = capture_frames(executable, source, work, staging, start, end,
+                                    args.frame_every, args.force)
+        stat = source.stat()
+        if (before.st_size, before.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns):
+            raise ValueError('准备期间输入媒体发生变化，请等录制或复制完成后重试。')
+        metadata = {'schema_version': 1, 'source': str(source), 'source_bytes': stat.st_size,
+                    'source_mtime_ns': stat.st_mtime_ns, 'duration_seconds': duration,
+                    'selection_start': start, 'selection_end': end, 'streams': streams,
+                    'audio': 'audio.flac', 'audio_sha256': fingerprint(audio), 'frames': frames}
+        save_json(staging / 'metadata.json', metadata)
+        publish_preparation(staging, work, frames, args.force)
     print(json.dumps({'prepared': str(work), 'duration_seconds': duration,
                       'selection': [start, end], 'frames': len(frames)}, ensure_ascii=False))
 
@@ -175,12 +270,13 @@ def normalize_segment(segment, offset, length):
             'compression_ratio': raw.get('compression_ratio'), 'quality_flags': flags}
 
 
-def write_results(segments, output, offset, length, state, state_path):
+def write_results(segments, output, offset, length, state, state_path, *, overwrite=False):
     count, discarded, flagged, last_text, repetitions = 0, 0, 0, None, 0
     progress_at = 0
-    with (output / 'segments.jsonl').open('w', encoding='utf-8') as raw, \
-         (output / 'transcript.txt').open('w', encoding='utf-8') as txt, \
-         (output / 'transcript.srt').open('w', encoding='utf-8') as srt:
+    mode = 'w' if overwrite else 'x'
+    with (output / 'segments.jsonl').open(mode, encoding='utf-8') as raw, \
+         (output / 'transcript.txt').open(mode, encoding='utf-8') as txt, \
+         (output / 'transcript.srt').open(mode, encoding='utf-8') as srt:
         for segment in segments:
             row = normalize_segment(segment, offset, length)
             if row is None:
@@ -302,9 +398,11 @@ def transcribe(args):
             print(f'复用已完成结果：{output}')
             return
         raise FileExistsError('该run-id已有不同或未完成结果；请换run-id或显式--force。')
+    if not args.force and any(os.path.lexists(output / name) for name in (*RESULT_FILES, 'clip.flac')):
+        raise FileExistsError('该run-id已有文件但缺少运行记录，请换run-id或显式--force。')
     state = {'schema_version': 1, 'status': 'running', 'settings': settings,
              'segments_written': 0, 'notice': '机器转写；需复核，未进行说话人识别。'}
-    save_json(state_path, state)
+    save_json(state_path, state, overwrite=args.force)
     started = time.monotonic()
     dll_handles = []
     try:
@@ -319,7 +417,10 @@ def transcribe(args):
         selected_audio = audio
         if start != base or end != upper:
             selected_audio = output / 'clip.flac'
-            extract_audio(ffmpeg_executable(args.ffmpeg), audio, selected_audio, start - base, end - start)
+            with TemporaryDirectory(dir=output) as scratch:
+                clip = Path(scratch) / 'clip.flac'
+                extract_audio(ffmpeg_executable(args.ffmpeg), audio, clip, start - base, end - start)
+                publish(clip, selected_audio, args.force)
         model = WhisperModel(args.model, device=args.device, compute_type=compute,
                              cpu_threads=args.cpu_threads,
                              download_root=args.model_cache or str(work / 'models'),
@@ -333,7 +434,7 @@ def transcribe(args):
         else:
             segments, info = model.transcribe(str(selected_audio), condition_on_previous_text=False, **options)
         state['transcription_info'] = mapping(info)
-        write_results(segments, output, start, end - start, state, state_path)
+        write_results(segments, output, start, end - start, state, state_path, overwrite=args.force)
         state.update(status='complete', processed_original_range=[start, end],
                      output_sha256={name: fingerprint(output / name) for name in RESULT_FILES},
                      elapsed_seconds=round(time.monotonic() - started, 2))

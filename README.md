@@ -96,6 +96,10 @@ Compare the response with the [sample report](examples/synthetic-review.md). Che
 
 The local script produces `metadata.json`, audio, reference frames and separate JSONL, TXT, SRT and status files for each run. Clips retain the source recording's timestamps. The script can reuse completed runs with matching settings. It preserves failed runs and marks partial transcription as incomplete.
 
+If a previous run left files without a matching index, use another `--work-dir` for preparation or a new `--run-id` for transcription. Use `--force` only when you intend to replace the existing outputs. The selected range must contain audio samples. Reference frames use millisecond filenames, so `--frame-every` must be at least 0.001 seconds.
+
+Preparation preserves delayed audio starts and gaps in the recording timeline as silence. If an earlier transcript drifts ahead of the recording, prepare the original media in a new work directory and transcribe again. Existing files keep their old timestamps.
+
 By default, the Skill creates a folder next to the recording using its name without the extension. The report and overview go at the top level and supporting material in `work/`. For example, `面试录屏/某次面试.mp4` produces `面试录屏/某次面试/` unless you specify another location.
 
 ## Before reviewing
